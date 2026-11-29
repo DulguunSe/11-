@@ -6,7 +6,7 @@ import sharp from 'sharp'
 import { all, one, run } from '../db.ts'
 import { audit } from '../lib/audit.ts'
 import { randomToken } from '../lib/crypto.ts'
-import { aiConfigured, env } from '../lib/env.ts'
+import { aiConfigured, aiModelLabel, env } from '../lib/env.ts'
 import { autopilotSchema, brandSchema, getSettings, saveSettings, socialSchema } from '../lib/settings.ts'
 import { nowMinute, nowStamp } from '../lib/time.ts'
 import { me, requireAuth } from '../auth.ts'
@@ -41,7 +41,7 @@ marketingRoutes.get('/overview', (c) => {
   )!.n
   return c.json({
     aiConfigured: aiConfigured(),
-    model: env.claudeModel,
+    model: aiModelLabel(),
     publicUrl: env.publicUrl,
     httpsReady: env.publicUrl.startsWith('https://'),
     social: { connected: socialConnected(social), pageName: social.pageName, igUsername: social.igUsername, hasInstagram: Boolean(social.igUserId) },

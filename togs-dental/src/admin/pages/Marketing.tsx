@@ -83,7 +83,7 @@ export default function Marketing() {
       {ov.error && <ErrorBox message={ov.error} onRetry={ov.reload} />}
       {o && (
         <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <StatusCard ok={o.aiConfigured} icon={<Bot size={18} />} title="AI (Claude)" text={o.aiConfigured ? `Бэлэн · ${o.model}` : 'Түлхүүр тохируулаагүй'} />
+          <StatusCard ok={o.aiConfigured} icon={<Bot size={18} />} title="AI" text={o.aiConfigured ? `Бэлэн · ${o.model}` : 'Түлхүүр тохируулаагүй'} />
           <StatusCard
             ok={o.social.connected}
             icon={<Send size={18} />}
@@ -105,7 +105,7 @@ export default function Marketing() {
             <AlertTriangle size={17} /> AI-г идэвхжүүлэх
           </p>
           <p className="mt-1">
-            Сервер дээр <code className="rounded bg-white px-1">ANTHROPIC_API_KEY</code> орчны хувьсагч тохируулахад AI пост бичиж эхэлнэ (console.anthropic.com-оос түлхүүр авна). Түлхүүргүйгээр гараар пост бэлтгэж, зураг бүтээж, хуваарьт оруулж болно.
+            Сервер дээр <code className="rounded bg-white px-1">GEMINI_API_KEY</code> (үнэгүй, aistudio.google.com) эсвэл <code className="rounded bg-white px-1">ANTHROPIC_API_KEY</code> (төлбөртэй, монгол хэлний чанар илүү, console.anthropic.com) орчны хувьсагч тохируулахад AI пост бичиж эхэлнэ. Түлхүүргүйгээр гараар пост бэлтгэж, зураг бүтээж, хуваарьт оруулж болно.
           </p>
         </div>
       )}

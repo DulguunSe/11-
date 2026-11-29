@@ -54,7 +54,7 @@ adminRoutes.get('/dashboard', (c) => {
   if (u.role === 'admin') {
     if (!hasDoctors()) warnings.push('Эмч бүртгэгдээгүй байна. Тохиргоо → Ажилтнууд хэсэгт эмч нэмнэ үү.')
     if (!sms.enabled) warnings.push('SMS сануулга идэвхгүй байна (Тохиргоо → SMS).')
-    if (!aiConfigured()) warnings.push('AI маркетинг ажиллахын тулд серверт ANTHROPIC_API_KEY тохируулна уу.')
+    if (!aiConfigured()) warnings.push('AI маркетинг ажиллахын тулд серверт GEMINI_API_KEY (үнэгүй) эсвэл ANTHROPIC_API_KEY тохируулна уу.')
     if (!social.pageId || !social.pageToken) warnings.push('Facebook хуудас холбогдоогүй байна (AI маркетинг → Холболт).')
     if (marketing.failed) warnings.push(`${marketing.failed} пост нийтлэгдэж чадсангүй. AI маркетинг хэсгийг шалгана уу.`)
   }

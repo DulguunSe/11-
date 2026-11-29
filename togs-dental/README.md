@@ -59,6 +59,9 @@ Docker-гүй (ямар ч Node 22 хостинг): `npm ci && npm run build && 
 | `INITIAL_ADMIN_PASSWORD` | Анхны `admin` хэрэглэгчийн нууц үг. Хоосон бол санамсаргүй үүсгэж `data/INITIAL_ADMIN_PASSWORD.txt`-д бичнэ. |
 | `ANTHROPIC_API_KEY` | AI маркетингийн түлхүүр (console.anthropic.com). Байхгүй бол AI товч идэвхгүй, гараар пост бэлтгэж болно. |
 | `CLAUDE_MODEL` | Анхдагч `claude-opus-5-5`. Хямдруулах бол `claude-sonnet-5-5`. |
+| `GEMINI_API_KEY` | Үнэгүй сонголт: Google Gemini түлхүүр (aistudio.google.com/apikey). Claude түлхүүр байхгүй үед ашиглагдана. |
+| `GEMINI_MODEL` | Анхдагч `gemini-flash-latest`. |
+| `AI_PROVIDER` | `claude` эсвэл `gemini` — хоёр түлхүүр хоёулаа байвал алийг ашиглахыг сонгоно. |
 | `DATA_DIR` | Өгөгдлийн сан, файл, нөөц хуулбарын хавтас (анхдагч `./data`). |
 | `PORT` | Анхдагч 3000. |
 | `SEED_DEMO` | `1` бол жишээ өгөгдөл нэмнэ (зөвхөн танилцуулгад). |

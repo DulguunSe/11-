@@ -15,3 +15,6 @@ services:
         generateValue: true
       - key: APP_SECRET
         generateValue: true
+      # AI: үнэгүй Gemini түлхүүр (aistudio.google.com/apikey). Render үүсгэх үед асууна, хоосон орхиж болно.
+      - key: GEMINI_API_KEY
+        sync: false

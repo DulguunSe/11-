@@ -51,6 +51,17 @@ const mock = createServer(async (req, res) => {
   hits.push({ url: req.url!, headers: req.headers, body })
   const text = mode === 'text' ? '- Найрсаг, товч өгүүлбэр\n- 1-2 эможи' : JSON.stringify(plan)
   res.setHeader('content-type', 'application/json')
+  if (req.url!.includes(':generateContent')) {
+    if (req.headers['x-goog-api-key'] !== 'gm-test') {
+      res.statusCode = 400
+      return res.end(JSON.stringify({ error: { message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } }))
+    }
+    return res.end(
+      JSON.stringify({
+        candidates: [{ finishReason: mode === 'refusal' ? 'SAFETY' : 'STOP', content: { role: 'model', parts: mode === 'refusal' ? [] : [{ text: 'бодол', thought: true }, { text }] } }],
+      }),
+    )
+  }
   res.end(
     JSON.stringify({
       id: 'msg_test',
@@ -73,6 +84,7 @@ process.env.SCHEDULER = 'off'
 process.env.INITIAL_ADMIN_PASSWORD = 'admin-pass-123'
 process.env.ANTHROPIC_API_KEY = 'sk-ant-test'
 process.env.ANTHROPIC_BASE_URL = base
+process.env.GEMINI_API_BASE = base
 process.env.NO_PROXY = '127.0.0.1,localhost'
 
 after(() => {
@@ -145,4 +157,44 @@ test('хэв маяг сургах', async () => {
   assert.equal(r.status, 200, JSON.stringify(r.data))
   assert.ok(r.data.styleGuide.includes('Найрсаг'))
   assert.equal(hits.at(-1)!.body.output_config.effort, 'low')
+})
+
+test('Gemini (үнэгүй сонголт): пост үүсгэх, хэв маяг, буруу түлхүүр', async (t) => {
+  t.after(() => {
+    delete process.env.AI_PROVIDER
+    delete process.env.GEMINI_API_KEY
+  })
+  process.env.AI_PROVIDER = 'gemini'
+  process.env.GEMINI_API_KEY = 'gm-test'
+  const cookie = await login()
+  mode = 'plan'
+  const r = await post(cookie, '/api/marketing/posts/generate', { count: 2 })
+  assert.equal(r.status, 201, JSON.stringify(r.data))
+  assert.equal(r.data.items.length, 2)
+  assert.equal(r.data.items[0].template, 'tip')
+  const hit = hits.at(-1)!
+  assert.equal(hit.url, '/v1beta/models/gemini-flash-latest:generateContent')
+  assert.equal(hit.body.generationConfig.responseMimeType, 'application/json')
+  assert.ok(hit.body.generationConfig.responseJsonSchema.properties.posts)
+  assert.equal(hit.body.generationConfig.responseJsonSchema.$schema, undefined)
+  assert.ok(hit.body.systemInstruction.parts[0].text.includes('dental clinic'))
+  assert.ok(hit.body.contents[0].parts[0].text.includes('Create exactly 2 posts'))
+
+  const ov = await app.request('/api/marketing/overview', { headers: { cookie } })
+  assert.match(((await ov.json()) as any).model, /^Gemini/)
+
+  mode = 'text'
+  const l = await post(cookie, '/api/marketing/brand/learn', { samples: 'Сайн байна уу! Манай эмнэлэгт шинэ Япон цайруулалт ирлээ 😊 Цагаа урьдчилан захиалаарай. Хүүхдийнхээ шүдийг 6 сар тутам үзүүлээрэй.' })
+  assert.equal(l.status, 200, JSON.stringify(l.data))
+  assert.ok(l.data.styleGuide.startsWith('- Найрсаг'), 'бодлын хэсгийг хасна')
+
+  mode = 'refusal'
+  const ref = await post(cookie, '/api/marketing/posts/generate', { count: 1 })
+  assert.equal(ref.status, 422)
+
+  process.env.GEMINI_API_KEY = 'wrong'
+  mode = 'plan'
+  const bad = await post(cookie, '/api/marketing/posts/generate', { count: 1 })
+  assert.equal(bad.status, 502)
+  assert.match(bad.data.error, /GEMINI_API_KEY/)
 })

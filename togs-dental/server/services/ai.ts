@@ -4,19 +4,19 @@ import { z } from 'zod'
 import { readFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { all } from '../db.ts'
-import { aiConfigured, env } from '../lib/env.ts'
+import { aiConfigured, aiProvider, env } from '../lib/env.ts'
 import { getSettings } from '../lib/settings.ts'
 import { WEEKDAYS, parseYmd } from '../lib/time.ts'
 import { HttpError } from '../http.ts'
 
 /**
- * Claude (Anthropic) дээр суурилсан контент үүсгэгч.
- * Түлхүүр: серверийн ANTHROPIC_API_KEY орчны хувьсагч.
- * Загвар: CLAUDE_MODEL (анхдагч claude-opus-5-5).
+ * AI контент үүсгэгч. Хоёр сонголттой:
+ *  - Claude (Anthropic): ANTHROPIC_API_KEY, CLAUDE_MODEL (анхдагч claude-opus-5-5). Монгол хэлний чанар хамгийн сайн.
+ *  - Google Gemini: GEMINI_API_KEY, GEMINI_MODEL (анхдагч gemini-flash-latest). Үнэгүй багцтай.
  */
 let client: Anthropic | null = null
 function claude() {
-  if (!aiConfigured()) throw new HttpError(503, 'AI тохируулаагүй байна: серверт ANTHROPIC_API_KEY орчны хувьсагч оруулна уу.')
+  if (!aiConfigured()) throw new HttpError(503, 'AI тохируулаагүй байна: серверт GEMINI_API_KEY эсвэл ANTHROPIC_API_KEY орчны хувьсагч оруулна уу.')
   return (client ??= new Anthropic())
 }
 
@@ -91,6 +91,86 @@ Write captions that a local family would actually stop to read: a strong first l
 
 Medical accuracy matters: give only well-established, general dental advice; never promise guaranteed results; never diagnose; suggest seeing the dentist for anything specific. Vary the post types across the plan and do not repeat recent topics.`
 
+
+/* ------------------------------------------------------------------ */
+/* Google Gemini (REST, нэмэлт сангүй)                                  */
+/* ------------------------------------------------------------------ */
+type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } }
+async function gemini(opts: { system?: string; parts: GeminiPart[]; maxTokens: number; schema?: z.ZodType; schemaInPrompt?: boolean }): Promise<string> {
+  const generationConfig: Record<string, unknown> = { maxOutputTokens: opts.maxTokens }
+  let parts = opts.parts
+  if (opts.schema) {
+    const { $schema: _drop, ...schema } = z.toJSONSchema(opts.schema) as Record<string, unknown>
+    generationConfig.responseMimeType = 'application/json'
+    // Зарим загвар JSON schema-г хүлээж авахгүй бол схемийг зааварт бичээд дахин оролдоно
+    if (opts.schemaInPrompt) parts = [...parts, { text: `Respond with JSON only, matching this JSON Schema exactly:\n${JSON.stringify(schema)}` }]
+    else generationConfig.responseJsonSchema = schema
+  }
+  let res: Response
+  try {
+    res = await fetch(`${env.geminiApiBase}/v1beta/models/${encodeURIComponent(env.geminiModel)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY ?? '' },
+      body: JSON.stringify({
+        ...(opts.system ? { systemInstruction: { parts: [{ text: opts.system }] } } : {}),
+        contents: [{ role: 'user', parts }],
+        generationConfig,
+      }),
+      signal: AbortSignal.timeout(180_000),
+    })
+  } catch (e) {
+    throw new HttpError(502, `AI (Gemini) холбогдож чадсангүй: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: { message?: string; status?: string }
+    promptFeedback?: { blockReason?: string }
+    candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[]
+  }
+  if (!res.ok) {
+    const msg = data.error?.message ?? ''
+    if (res.status === 429) throw new HttpError(503, 'Gemini-ийн үнэгүй хязгаар түр дууссан байна. Хэдэн минутын дараа (эсвэл маргааш) дахин оролдоно уу.')
+    if (res.status === 403 || /api key/i.test(msg)) throw new HttpError(502, 'AI түлхүүр (GEMINI_API_KEY) буруу байна.')
+    if (res.status === 400 && opts.schema && !opts.schemaInPrompt && /schema|response_json|responseJson/i.test(msg)) return gemini({ ...opts, schemaInPrompt: true })
+    if (res.status === 404) throw new HttpError(502, `Gemini загвар олдсонгүй (${env.geminiModel}). GEMINI_MODEL-ийг шалгана уу.`)
+    throw new HttpError(502, `AI (Gemini) алдаа (${res.status}): ${msg.slice(0, 200)}`)
+  }
+  if (data.promptFeedback?.blockReason) throw new HttpError(422, 'AI энэ хүсэлтэд хариулахаас татгалзлаа. Сэдвээ өөрчлөөд дахин оролдоно уу.')
+  const cand = data.candidates?.[0]
+  const text = (cand?.content?.parts ?? []).filter((p) => !p.thought && p.text).map((p) => p.text).join('').trim()
+  if (cand?.finishReason === 'SAFETY' || cand?.finishReason === 'PROHIBITED_CONTENT') throw new HttpError(422, 'AI энэ хүсэлтэд хариулахаас татгалзлаа.')
+  if (cand?.finishReason === 'MAX_TOKENS' && opts.schema) throw new HttpError(502, 'AI хариулт хэт урт болсон. Цөөн пост үүсгэж үзнэ үү.')
+  if (!text) throw new HttpError(502, 'AI хариулт хоосон ирлээ. Дахин оролдоно уу.')
+  return text
+}
+
+async function geminiPlan(system: string, user: string) {
+  const text = await gemini({ system, parts: [{ text: user }], maxTokens: 16000, schema: PlanSchema })
+  let json: unknown
+  try {
+    json = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''))
+  } catch {
+    throw new HttpError(502, 'AI хариултыг уншиж чадсангүй. Дахин оролдоно уу.')
+  }
+  const parsed = PlanSchema.safeParse(json)
+  if (!parsed.success) throw new HttpError(502, 'AI хариулт дутуу ирлээ. Дахин оролдоно уу.')
+  return parsed.data
+}
+
+async function claudePlan(user: string) {
+  const res = await claude().beta.messages.parse({
+    model: env.claudeModel,
+    max_tokens: 16000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'medium', format: betaZodOutputFormat(PlanSchema) },
+    system: SYSTEM,
+    messages: [{ role: 'user', content: user }],
+  })
+  if (res.stop_reason === 'refusal') throw new HttpError(422, 'AI энэ хүсэлтэд хариулахаас татгалзлаа. Сэдвээ өөрчлөөд дахин оролдоно уу.')
+  if (res.stop_reason === 'max_tokens') throw new HttpError(502, 'AI хариулт хэт урт болсон. Цөөн пост үүсгэж үзнэ үү.')
+  return res.parsed_output
+}
+
 export async function planPosts(opts: { dates: string[]; focus?: string; recentTopics: string[] }) {
   const media = all<{ id: number; description: string }>(`SELECT id, description FROM media WHERE kind = 'photo' ORDER BY id DESC LIMIT 40`)
   const dateList = opts.dates.map((d) => `- ${d} (${WEEKDAYS[parseYmd(d.slice(0, 10)).getDay()]})`).join('\n')
@@ -105,18 +185,7 @@ export async function planPosts(opts: { dates: string[]; focus?: string; recentT
     .join('\n\n')
 
   try {
-    const res = await claude().beta.messages.parse({
-      model: env.claudeModel,
-      max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'medium', format: betaZodOutputFormat(PlanSchema) },
-      system: SYSTEM,
-      messages: [{ role: 'user', content: user }],
-    })
-    if (res.stop_reason === 'refusal') throw new HttpError(422, 'AI энэ хүсэлтэд хариулахаас татгалзлаа. Сэдвээ өөрчлөөд дахин оролдоно уу.')
-    if (res.stop_reason === 'max_tokens') throw new HttpError(502, 'AI хариулт хэт урт болсон. Цөөн пост үүсгэж үзнэ үү.')
-    const plan = res.parsed_output
+    const plan = aiProvider() === 'gemini' ? await geminiPlan(SYSTEM, user) : await claudePlan(user)
     if (!plan?.posts?.length) throw new HttpError(502, 'AI хариулт хоосон ирлээ. Дахин оролдоно уу.')
     const mediaIds = new Set(media.map((m) => m.id))
     return plan.posts.slice(0, opts.dates.length).map((p) => ({
@@ -135,8 +204,15 @@ export async function planPosts(opts: { dates: string[]; focus?: string; recentT
   }
 }
 
+const STYLE_SYSTEM =
+  'You analyse a Mongolian dental clinic\'s past social media posts and write a concise style guide (in Mongolian, 6-10 bullet points, under 1200 characters) describing their tone, typical structure, sentence length, emoji and hashtag habits, recurring phrases and how they address readers. Output only the bullet list.'
+
 /** Эмнэлгийн өмнөх постуудаас бичих хэв маягийг сурах */
 export async function learnStyle(samples: string) {
+  if (aiProvider() === 'gemini') {
+    const text = await gemini({ system: STYLE_SYSTEM, parts: [{ text: `Past posts:\n\n${samples.slice(0, 12000)}` }], maxTokens: 4000 })
+    return text.slice(0, 4000)
+  }
   try {
     const res = await claude().beta.messages.create({
       model: env.claudeModel,
@@ -144,8 +220,7 @@ export async function learnStyle(samples: string) {
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
       output_config: { effort: 'low' },
-      system:
-        'You analyse a Mongolian dental clinic\'s past social media posts and write a concise style guide (in Mongolian, 6-10 bullet points, under 1200 characters) describing their tone, typical structure, sentence length, emoji and hashtag habits, recurring phrases and how they address readers. Output only the bullet list.',
+      system: STYLE_SYSTEM,
       messages: [{ role: 'user', content: `Past posts:\n\n${samples.slice(0, 12000)}` }],
     })
     if (res.stop_reason === 'refusal') throw new HttpError(422, 'AI энэ хүсэлтэд хариулахаас татгалзлаа.')
@@ -157,9 +232,19 @@ export async function learnStyle(samples: string) {
   }
 }
 
+const DESCRIBE_PROMPT =
+  'Энэ зураг шүдний эмнэлгийн сошиал постонд ашиглагдана. Зурагт юу байгааг монголоор 1 өгүүлбэрээр (120 тэмдэгтээс ихгүй) товч тайлбарла. Зөвхөн тайлбараа бич.'
+
 /** Зургийн товч тайлбар (AI аль зургийг ашиглахаа сонгоход) */
 export async function describeImage(absPath: string) {
   const jpeg = await sharp(readFileSync(absPath)).rotate().resize({ width: 1024, withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer()
+  if (aiProvider() === 'gemini') {
+    const text = await gemini({
+      parts: [{ inlineData: { mimeType: 'image/jpeg', data: jpeg.toString('base64') } }, { text: DESCRIBE_PROMPT }],
+      maxTokens: 1000,
+    }).catch((e) => (e instanceof HttpError && e.status === 422 ? '' : Promise.reject(e)))
+    return text.replace(/\s+/g, ' ').trim().slice(0, 200)
+  }
   try {
     const res = await claude().beta.messages.create({
       model: env.claudeModel,
@@ -174,7 +259,7 @@ export async function describeImage(absPath: string) {
             { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } },
             {
               type: 'text',
-              text: 'Энэ зураг шүдний эмнэлгийн сошиал постонд ашиглагдана. Зурагт юу байгааг монголоор 1 өгүүлбэрээр (120 тэмдэгтээс ихгүй) товч тайлбарла. Зөвхөн тайлбараа бич.',
+              text: DESCRIBE_PROMPT,
             },
           ],
         },
