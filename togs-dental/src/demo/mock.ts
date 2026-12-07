@@ -7,6 +7,12 @@ import imgPhoto from './img/post-photo.jpg?inline'
 import imgTip from './img/post-tip.jpg?inline'
 import imgPromo from './img/post-promo.jpg?inline'
 import imgQuote from './img/post-quote.jpg?inline'
+import gen1 from './img/gen-1.jpg?inline'
+import gen2 from './img/gen-2.jpg?inline'
+import gen3 from './img/gen-3.jpg?inline'
+import gen4 from './img/gen-4.jpg?inline'
+import gen5 from './img/gen-5.jpg?inline'
+import gen6 from './img/gen-6.jpg?inline'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any
@@ -566,7 +572,7 @@ on('GET', '/api/marketing/overview', () => {
   need('admin', 'reception')
   const counts: Any = {}
   for (const p of posts) counts[p.status] = (counts[p.status] ?? 0) + 1
-  return { aiConfigured: false, model: 'claude-opus-5-5', publicUrl: 'https://togsdental.mn', httpsReady: true, social: { connected: false, pageName: '', igUsername: '', hasInstagram: false }, autopilot, counts, bookingsFromPosts: appts.filter((a) => /post-/.test(a.utm)).length, nextSlots: slotsFrom(3) }
+  return { aiConfigured: true, model: 'Демо (жишээ үр дүн)', publicUrl: 'https://togsdental.mn', httpsReady: true, social: { connected: false, pageName: '', igUsername: '', hasInstagram: false }, autopilot, counts, bookingsFromPosts: appts.filter((a) => /post-/.test(a.utm)).length, nextSlots: slotsFrom(3) }
 })
 on('GET', '/api/marketing/posts', (_m, q) => {
   need('admin', 'reception')
@@ -577,8 +583,9 @@ on('POST', '/api/marketing/posts', (_m, _q, b) => (need('admin', 'reception'), {
 on('PATCH', '/api/marketing/posts/(\\d+)', (m, _q, b) => {
   need('admin', 'reception')
   const p = posts.find((x) => x.id === Number(m[1]))
+  const tplChanged = b.template && b.template !== p.template
   Object.assign(p, b, b.platforms ? { platforms: b.platforms.join(',') } : {}, { updated_at: now() })
-  p.image_url = TPL_IMG[p.template]
+  p.image_url = p.gen_img && !tplChanged ? p.gen_img : TPL_IMG[p.template]
   return { item: postView(p) }
 })
 on('POST', '/api/marketing/posts/(\\d+)/(approve|unapprove|reject|publish)', (m) => {
@@ -590,8 +597,29 @@ on('POST', '/api/marketing/posts/(\\d+)/(approve|unapprove|reject|publish)', (m)
   return { item: postView(p) }
 })
 on('DELETE', '/api/marketing/posts/(\\d+)', (m) => (posts.splice(posts.findIndex((p) => p.id === Number(m[1])), 1), { ok: true }))
-on('POST', '/api/marketing/posts/generate', () => {
-  throw new E(503, 'Танилцуулгын хувилбарт AI холбогдоогүй. Бодит системд Claude таны брэндээр пост бичиж, зураг бүтээнэ. Дээрх “[Жишээ пост]”-ууд үр дүн ямар харагдахыг харуулна.')
+// Демо: AI-ийн оронд урьдчилан бэлтгэсэн жишээ үр дүнгээс дараалан гаргана
+const GEN_POOL: Any[] = [
+  { img: gen1, kind: 'whitening', template: 'photo', design: { headline: 'Япон шүд цайруулалт — өвдөлтгүй', subline: 'WHITE ESSENCE системээр шүдээ 4–6 түвшин цайруулаарай.', points: [], badge: 'Онцлох', media_id: 2 }, caption: 'Инээмсэглэлээ илүү гэрэлтүүлмээр байна уу? ✨\n\nМанай эмнэлэгт Японд патентлагдсан WHITE ESSENCE цайруулалтыг хийдэг. Өвдөлтгүй, шүдний пааланг гэмтээхгүйгээр 1 цаг орчимд шүдээ цайруулна.\n\nЦагаа онлайнаар захиалаарай!' },
+  { img: gen2, kind: 'tip', template: 'tip', design: { headline: 'Шүдээ зөв угаах 4 дүрэм', subline: 'Өдөр бүрийн жижиг зуршил том ялгаа гаргана.', points: ['Өдөрт 2 удаа, 2 минут', 'Зөөлөн үстэй сойз', 'Шүдний утас хэрэглэх', '6 сар тутам үзлэг'], badge: 'Зөвлөгөө', media_id: null }, caption: 'Шүдээ зөв угааж байна уу? 🪥\n\nӨдөрт 2 удаа, 2 минутын турш зөөлөн сойзоор угааж, шүдний утсаар завсраа цэвэрлээрэй. 6 сар тутам үзлэгт хамрагдвал цоорлыг эрт илрүүлнэ.' },
+  { img: gen3, kind: 'kids', template: 'promo', design: { headline: 'Хүүхдийн шүдний үзлэг', subline: 'Хүүхдэд ээлтэй орчинд сүүн шүдний үзлэг, эмчилгээ.', points: [], badge: 'Хүүхдэд', media_id: 3 }, caption: 'Хүүхдийнхээ анхны шүдний үзлэгийг хэзээ хийлгэх вэ? 👶\n\nАнхны шүд ургамагц буюу 1 наснаас эхлэн жилд 1–2 удаа үзүүлэхийг зөвлөдөг. Сүүн шүдийг эрүүл байлгах нь байнгын шүдний суурь.' },
+  { img: gen4, kind: 'seasonal', template: 'quote', design: { headline: 'Шинэ оны мэнд хүргэе!', subline: 'Төгс шүдний эмнэлгийн хамт олон танд эрүүл, инээмсэглэлээр дүүрэн жилийг хүсье.', points: [], badge: 'Мэндчилгээ', media_id: null }, caption: 'Шинэ оны мэнд хүргэе! 🎉\n\nТа бүхэнд эрүүл энх, инээмсэглэлээр дүүрэн сайхан жилийг хүсэн ерөөе. Шинэ онд ч таны гэр бүлийн шүдний эрүүл мэндийг хамтдаа хамгаалъя.' },
+  { img: gen5, kind: 'service', template: 'photo', design: { headline: 'Риббонд — сул шүдийг бэхэлнэ', subline: 'Эслэг туузаар шүдээ авахгүйгээр хадгалах орчин үеийн арга.', points: [], badge: 'Үйлчилгээ', media_id: 3 }, caption: 'Шүд тань сулраад санаа зовж байна уу?\n\nРиббонд эслэг туузаар сул шүдийг хөрш шүдтэй нь бэхэлж, шүдээ авахгүйгээр хадгалах боломжтой. Эмчийн үзлэгээр танд тохирох эсэхийг тодорхойлно.' },
+  { img: gen6, kind: 'faq', template: 'tip', design: { headline: 'Шүд цайруулалтын өмнө', subline: 'Хамгийн их асуудаг 3 асуулт', points: ['Өвддөг үү? — Үгүй', 'Хэр удаан? — 1 цаг орчим', 'Үр дүн хэр удаан? — Арчилгаанаас хамаарна'], badge: 'Асуулт, хариулт', media_id: null }, caption: 'Шүд цайруулалтын талаар хамгийн их асуудаг асуултууд 🤔\n\nWHITE ESSENCE цайруулалт өвдөлтгүй, 1 цаг орчим үргэлжилнэ. Үр дүн хэр удаан хадгалагдах нь таны арчилгаа, хооллолтоос хамаарна.' },
+]
+let genNext = 0
+on('POST', '/api/marketing/posts/generate', (_m, _q, b) => {
+  need('admin', 'reception')
+  const n = Math.min(Math.max(Number(b.count) || 3, 1), 6)
+  const slots = slotsFrom(n)
+  const items = []
+  for (let i = 0; i < n; i++) {
+    const g = GEN_POOL[genNext++ % GEN_POOL.length]
+    const p = addPost({ kind: g.kind, topic: g.design.headline, template: g.template, design: { ...g.design }, caption: `[Демо: AI-ийн жишээ үр дүн] ${g.caption}`, scheduled_at: slots[i] ?? null })
+    p.image_url = `${g.img}#`
+    p.gen_img = p.image_url
+    items.push(postView(p))
+  }
+  return { items }
 })
 on('GET', '/api/marketing/brand', () => brand)
 on('PUT', '/api/marketing/brand', (_m, _q, b) => ((brand = { ...brand, ...b }), brand))
@@ -628,7 +656,7 @@ export function installMockApi() {
         body = {}
       }
     }
-    await new Promise((r) => setTimeout(r, 120))
+    await new Promise((r) => setTimeout(r, url.pathname.endsWith('/generate') ? 2500 : 120))
     for (const [m, re, h] of routes) {
       if (m !== method) continue
       const match = url.pathname.match(re)
