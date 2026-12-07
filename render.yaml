@@ -1,20 +1,26 @@
-# Render.com дээр нэг товшилтоор демо ажиллуулах (togs-dental)
+# Render.com дээр Төгс шүдний эмнэлгийн системийг ажиллуулах (жинхэнэ хэрэглээ)
+# Starter багц + 1GB диск: өгөгдөл (үйлчлүүлэгч, цаг, төлбөр) /data дээр хадгалагдаж, дахин эхлэхэд арилахгүй.
 services:
   - type: web
-    name: togs-dental-demo
+    name: togs-dental
     runtime: docker
-    plan: free
+    plan: starter
     branch: claude/mydent-dental-website-mtanvm
     dockerfilePath: ./togs-dental/Dockerfile
     dockerContext: ./togs-dental
     healthCheckPath: /api/health
+    disk:
+      name: togs-data
+      mountPath: /data
+      sizeGB: 1
     envVars:
-      - key: SEED_DEMO
-        value: "1"
       - key: INITIAL_ADMIN_PASSWORD
         generateValue: true
       - key: APP_SECRET
         generateValue: true
-      # AI: үнэгүй Gemini түлхүүр (aistudio.google.com/apikey). Render үүсгэх үед асууна, хоосон орхиж болно.
+      # AI (Claude): console.anthropic.com → API Keys. Render үүсгэх үед асууна.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # Нөөц AI (үнэгүй Gemini): хоосон орхиж болно.
       - key: GEMINI_API_KEY
         sync: false
