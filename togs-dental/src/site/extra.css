@@ -82,6 +82,16 @@ body {
   font-weight: 800;
   flex: none;
 }
+img.av {
+  object-fit: cover;
+  background: var(--line);
+}
+.doc .bio {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
 .doc b {
   display: block;
   line-height: 1.25;

@@ -31,8 +31,8 @@ const siteServices = () =>
 /** Вэбсайтад хэрэгтэй бүх мэдээлэл */
 publicRoutes.get('/site', (c) => {
   const clinic = getSettings('clinic')
-  const doctors = all<{ id: number; name: string; specialty: string; bio: string; online_booking: number }>(
-    `SELECT id, name, specialty, bio, online_booking FROM users
+  const doctors = all<{ id: number; name: string; specialty: string; bio: string; photo: string; online_booking: number }>(
+    `SELECT id, name, specialty, bio, photo, online_booking FROM users
       WHERE active = 1 AND show_on_site = 1 AND (is_doctor = 1 OR role = 'doctor') ORDER BY id`,
   )
   c.header('Cache-Control', 'no-store')
@@ -40,6 +40,7 @@ publicRoutes.get('/site', (c) => {
     clinic,
     services: siteServices(),
     doctors,
+    content: getSettings('site'),
     today: today(),
   })
 })

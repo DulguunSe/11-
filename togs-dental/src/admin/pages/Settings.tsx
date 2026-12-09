@@ -1,25 +1,27 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { KeyRound, Pencil, Plus, Send } from 'lucide-react'
+import { ImagePlus, KeyRound, Pencil, Plus, Send, Trash2 } from 'lucide-react'
+import { SiteTab } from './SiteEditor.tsx'
 import { api } from '../../shared/api.ts'
 import { WEEKDAYS, formatPhone, money } from '../../shared/format.ts'
 import type { Clinic, Service } from '../../shared/types.ts'
-import { ROLE_LABEL, useAction, useLoad, useUser } from '../lib.tsx'
+import { ROLE_LABEL, useAction, useLoad, useToast, useUser } from '../lib.tsx'
 import { Badge, Button, Card, ErrorBox, Input, Modal, PageHeader, Select, Spinner, Tabs, Textarea, Toggle } from '../ui.tsx'
 
-type Tab = 'clinic' | 'services' | 'staff' | 'sms' | 'audit'
+type Tab = 'clinic' | 'site' | 'services' | 'staff' | 'sms' | 'audit'
 
 export default function Settings() {
   const [params, setParams] = useSearchParams()
   const tab = (params.get('tab') as Tab) || 'clinic'
   return (
     <div>
-      <PageHeader title="Тохиргоо" subtitle="Эмнэлгийн мэдээлэл, үйлчилгээ, ажилтнууд, SMS" />
+      <PageHeader title="Тохиргоо" subtitle="Эмнэлгийн мэдээлэл, вэбсайт, үйлчилгээ, ажилтнууд, SMS" />
       <Tabs
         value={tab}
         onChange={(v) => setParams({ tab: v }, { replace: true })}
         items={[
           { value: 'clinic', label: 'Эмнэлэг, цагийн хуваарь' },
+          { value: 'site', label: 'Вэбсайт засах' },
           { value: 'services', label: 'Үйлчилгээ, үнэ' },
           { value: 'staff', label: 'Ажилтнууд' },
           { value: 'sms', label: 'SMS' },
@@ -27,6 +29,7 @@ export default function Settings() {
         ]}
       />
       {tab === 'clinic' && <ClinicTab />}
+      {tab === 'site' && <SiteTab />}
       {tab === 'services' && <ServicesTab />}
       {tab === 'staff' && <StaffTab />}
       {tab === 'sms' && <SmsTab />}
@@ -142,6 +145,7 @@ const ICON_LABEL: Record<string, string> = {
 function ServicesTab() {
   const data = useLoad(() => api.get<{ items: Service[] }>('/api/services'), [])
   const [editing, setEditing] = useState<Service | 'new' | null>(null)
+  const [del, setDel] = useState<Service | null>(null)
   if (data.error) return <ErrorBox message={data.error} onRetry={data.reload} />
   if (!data.data) return <Spinner />
   return (
@@ -167,12 +171,30 @@ function ServicesTab() {
                 {!s.active && ' · Идэвхгүй'}
               </p>
             </div>
-            <Button size="sm" variant="secondary" onClick={() => setEditing(s)}>
-              <Pencil size={15} /> Засах
-            </Button>
+            <div className="flex shrink-0 gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setEditing(s)}>
+                <Pencil size={15} /> Засах
+              </Button>
+              <Button size="sm" variant="secondary" aria-label={`${s.name} устгах`} title="Устгах" onClick={() => setDel(s)}>
+                <Trash2 size={15} />
+              </Button>
+            </div>
           </li>
         ))}
       </ul>
+      {del && (
+        <ConfirmDelete
+          title={`“${del.name}” үйлчилгээг устгах уу?`}
+          text="Вэбсайт болон үнийн жагсаалтаас хасагдана. Өмнө нь бүртгэгдсэн цаг, эмчилгээний түүх хэвээр үлдэнэ. Түр нуух бол “Засах” → “Идэвхтэй”-г унтраагаарай."
+          confirm="Үйлчилгээг устгах"
+          onClose={() => setDel(null)}
+          onConfirm={async () => {
+            await api.del(`/api/services/${del.id}`)
+            setDel(null)
+            void data.reload()
+          }}
+        />
+      )}
       {editing && <ServiceForm service={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => (setEditing(null), void data.reload())} />}
     </Card>
   )
@@ -250,6 +272,7 @@ type Staff = {
   phone: string
   specialty: string
   bio: string
+  photo: string
   color: string
   online_booking: number
   show_on_site: number
@@ -261,6 +284,8 @@ function StaffTab() {
   const data = useLoad(() => api.get<{ items: Staff[] }>('/api/staff'), [])
   const [editing, setEditing] = useState<Staff | 'new' | null>(null)
   const [pw, setPw] = useState<Staff | null>(null)
+  const [del, setDel] = useState<Staff | null>(null)
+  const me = useUser()
   if (data.error) return <ErrorBox message={data.error} onRetry={data.reload} />
   if (!data.data) return <Spinner />
   return (
@@ -279,7 +304,11 @@ function StaffTab() {
         {data.data.items.map((s) => (
           <li key={s.id} className={`flex flex-wrap items-center justify-between gap-3 py-3 ${s.active ? '' : 'opacity-50'}`}>
             <div className="flex min-w-0 items-center gap-3">
-              <span className="h-9 w-9 shrink-0 rounded-xl" style={{ background: s.color }} />
+              {s.photo ? (
+                <img src={s.photo} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover ring-2" style={{ ['--tw-ring-color' as string]: s.color }} />
+              ) : (
+                <span className="h-10 w-10 shrink-0 rounded-xl" style={{ background: s.color }} />
+              )}
               <div className="min-w-0">
                 <p className="font-semibold">
                   {s.name} <span className="font-normal text-muted">@{s.username}</span>
@@ -301,11 +330,32 @@ function StaffTab() {
               <Button size="sm" variant="secondary" onClick={() => setEditing(s)}>
                 <Pencil size={15} /> Засах
               </Button>
+              {s.id !== me.id && (
+                <Button size="sm" variant="secondary" aria-label={`${s.name} устгах`} title="Устгах" onClick={() => setDel(s)}>
+                  <Trash2 size={15} />
+                </Button>
+              )}
             </div>
           </li>
         ))}
       </ul>
-      {editing && <StaffForm staff={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => (setEditing(null), void data.reload())} />}
+      {del && (
+        <ConfirmDelete
+          title={`${del.name}-г устгах уу?`}
+          text="Нэвтрэх эрх нь хаагдаж, вэбсайтаас хасагдана. Хэрэв энэ хүн цаг, эмчилгээ, төлбөрийн түүхтэй бол түүхийг хадгалахын тулд бүрмөсөн устгахгүй, “Идэвхгүй” болгоно."
+          confirm="Ажилтныг устгах"
+          onClose={() => setDel(null)}
+          onConfirm={async () => {
+            const r = await api.del<{ archived: boolean }>(`/api/staff/${del.id}`)
+            setDel(null)
+            void data.reload()
+            return r.archived ? 'Түүхтэй тул идэвхгүй болгож, вэбсайтаас нуулаа' : 'Устгагдлаа'
+          }}
+        />
+      )}
+      {editing && (
+        <StaffForm staff={editing === 'new' ? null : editing} onClose={() => (setEditing(null), void data.reload())} onSaved={() => (setEditing(null), void data.reload())} />
+      )}
       {pw && <ResetPassword staff={pw} onClose={() => setPw(null)} />}
     </Card>
   )
@@ -376,6 +426,9 @@ function StaffForm({ staff, onClose, onSaved }: { staff: Staff | null; onClose: 
         )}
         {isDoctor && (
           <>
+            <div className="sm:col-span-2">
+              {staff ? <PhotoField staffId={staff.id} initial={staff.photo} name={f.name} /> : <p className="text-sm text-muted">Зургийг ажилтныг хадгалсны дараа “Засах” хэсгээс оруулна.</p>}
+            </div>
             <Input className="sm:col-span-2" label="Мэргэшил" value={f.specialty} onChange={(e) => setF({ ...f, specialty: e.target.value })} placeholder="Ерөнхий шүдний эмч" />
             <Textarea className="sm:col-span-2" label="Товч танилцуулга (вэбсайтад)" value={f.bio} onChange={(e) => setF({ ...f, bio: e.target.value })} />
             <div className="sm:col-span-2">
@@ -587,5 +640,78 @@ function AuditTab() {
         </Button>
       </div>
     </Card>
+  )
+}
+
+/** Эмчийн зураг: вэбсайтын “Манай эмч нар” хэсэгт харагдана */
+function PhotoField({ staffId, initial, name }: { staffId: number; initial: string; name: string }) {
+  const [photo, setPhoto] = useState(initial)
+  const { busy, run } = useAction()
+  const pick = (file: File) =>
+    run(async () => {
+      const fd = new FormData()
+      fd.set('file', file)
+      const r = await api.post<{ photo: string }>(`/api/staff/${staffId}/photo`, fd)
+      setPhoto(r.photo)
+    }, 'Зураг орлоо')
+  return (
+    <div className="flex items-center gap-3">
+      {photo ? (
+        <img src={photo} alt={name} className="h-16 w-16 rounded-2xl object-cover" />
+      ) : (
+        <span className="grid h-16 w-16 place-items-center rounded-2xl bg-soft text-xl font-bold text-muted">{name.replace(/^.*\s/, '').charAt(0) || '?'}</span>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-blue px-3 py-2 text-sm font-semibold text-white ${busy ? 'pointer-events-none opacity-60' : ''}`}>
+          <ImagePlus size={15} /> {photo ? 'Зураг солих' : 'Зураг оруулах'}
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/heic"
+            className="sr-only"
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              if (f) void pick(f)
+            }}
+          />
+        </label>
+        {photo && (
+          <Button size="sm" variant="secondary" busy={busy} onClick={() => void run(async () => (await api.del(`/api/staff/${staffId}/photo`), setPhoto('')), 'Зураг хасагдлаа')}>
+            Зураг хасах
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Устгахын өмнө нэрээр нь баталгаажуулах цонх */
+function ConfirmDelete({ title, text, confirm, onClose, onConfirm }: { title: string; text: string; confirm: string; onClose: () => void; onConfirm: () => Promise<string | void> }) {
+  const { busy, run } = useAction()
+  const toast = useToast()
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={title}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Болих
+          </Button>
+          <Button
+            variant="danger"
+            busy={busy}
+            onClick={() =>
+              void run(async () => toast((await onConfirm()) || 'Устгагдлаа'))
+            }
+          >
+            <Trash2 size={15} /> {confirm}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-sm text-muted">{text}</p>
+    </Modal>
   )
 }

@@ -3,10 +3,21 @@ import { api } from '../shared/api.ts'
 import { WEEKDAYS } from '../shared/format.ts'
 import type { SiteData } from '../shared/types.ts'
 import { Booking, captureUtm } from './Booking.tsx'
-import { FAQ, ICONS, SHADES, TIPS, fallbackSite } from './data.ts'
+import { ICONS, SHADES, fallbackSite } from './data.ts'
+import { siteContentDefaults, type SiteContent } from '../shared/siteContent.ts'
 import { Icon } from './Icon.tsx'
 
 const tel = (p: string) => `tel:+976${p.replace(/\D/g, '')}`
+
+/** [[үг]] → тодруулсан үг, {city} → хотын нэр */
+function Rich({ text, city }: { text: string; city: string }) {
+  const parts = text.replaceAll('{city}', city).split(/\[\[(.+?)\]\]/)
+  return <>{parts.map((p, i) => (i % 2 ? <span className="hl" key={i}>{p}</span> : p))}</>
+}
+const POINT_ICONS = ['i-shield', 'i-bolt', 'i-chair', 'i-heart'] as const
+const STEP_ICONS = ['i-calcheck', 'i-steth', 'i-smile'] as const
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII']
+const BAR_ICONS = ['i-check', 'i-bolt', 'i-calclock', 'i-family'] as const
 
 export function Site() {
   const [site, setSite] = useState<SiteData>(fallbackSite)
@@ -16,6 +27,8 @@ export function Site() {
   const [toastMsg, setToastMsg] = useState('')
   const toastTimer = useRef<number | undefined>(undefined)
   const { clinic } = site
+  const ct: SiteContent = { ...siteContentDefaults, ...site.content }
+  const city = clinic.city
 
   useEffect(() => {
     captureUtm()
@@ -76,9 +89,9 @@ export function Site() {
             <a href="#home">Нүүр</a>
             <a href="#services">Үйлчилгээ</a>
             <a href="#about">Бидний тухай</a>
-            <a href="#whitening">Цайруулалт</a>
+            {ct.showWhitening && <a href="#whitening">Цайруулалт</a>}
             <a href="#tips">Зөвлөгөө</a>
-            <a href="#faq">Асуулт хариулт</a>
+            {ct.showFaq && <a href="#faq">Асуулт хариулт</a>}
             <a href="#contact">Холбоо барих</a>
           </nav>
           <a className="btn sm" href="#book">
@@ -97,9 +110,9 @@ export function Site() {
                 {clinic.city} · Нүүр ам, шүдний эмнэлэг
               </span>
               <h1>
-                Таны <span className="hl">төгс</span> инээмсэглэл эндээс эхлэнэ
+                <Rich text={ct.heroTitle} city={city} />
               </h1>
-              <p className="lead">{clinic.tagline} Цагаа онлайнаар урьдчилан захиалаарай.</p>
+              <p className="lead">{ct.heroLead}</p>
               <div className="cta">
                 <a className="btn" href="#book">
                   <Icon id="i-cal" />
@@ -127,26 +140,19 @@ export function Site() {
             </div>
             <div className="visual">
               <div className="frame">
-                <img src="/img/sign.jpg" alt="Эмнэлгийн үүдний гантиг хана дээрх “Төгс Dental Clinic” алтан үсэгтэй хаяг" width={1180} height={770} />
+                <img src={ct.heroImage} alt="Эмнэлгийн үүдний гантиг хана дээрх “Төгс Dental Clinic” алтан үсэгтэй хаяг" width={1180} height={770} />
               </div>
-              <div className="float f1">
-                <span className="chip">
-                  <Icon id="i-spark" />
-                </span>
-                <div>
-                  <b>Япон цайруулалт</b>
-                  <small>Өвдөлтгүй · 4–6 түвшин</small>
+              {ct.heroFloats.slice(0, 2).map((f, i) => (
+                <div className={`float f${i + 1}`} key={i}>
+                  <span className={i ? 'chip g' : 'chip'}>
+                    <Icon id={i ? 'i-family' : 'i-spark'} />
+                  </span>
+                  <div>
+                    <b>{f.title}</b>
+                    <small>{f.text}</small>
+                  </div>
                 </div>
-              </div>
-              <div className="float f2">
-                <span className="chip g">
-                  <Icon id="i-family" />
-                </span>
-                <div>
-                  <b>Бүх насныханд</b>
-                  <small>Хүүхэд, том хүн</small>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
         </section>
@@ -154,17 +160,10 @@ export function Site() {
         <div className="bar">
           <div className="wrap">
             <div className="inner">
-              {(
-                [
-                  ['i-check', 'Стандартын дагуу эмчилгээ'],
-                  ['i-bolt', 'Түргэн шуурхай үйлчилгээ'],
-                  ['i-calclock', 'Онлайн цаг захиалга'],
-                  ['i-family', 'Хүүхэд, том хүн бүгдэд'],
-                ] as const
-              ).map(([ic, t]) => (
-                <div className="it" key={t}>
+              {ct.highlights.map((t, i) => (
+                <div className="it" key={i}>
                   <span>
-                    <Icon id={ic} />
+                    <Icon id={BAR_ICONS[i % BAR_ICONS.length]} />
                   </span>
                   <span>{t}</span>
                 </div>
@@ -177,8 +176,10 @@ export function Site() {
           <div className="wrap">
             <div className="head center">
               <p className="eyebrow">Бидний үйлчилгээ</p>
-              <h2>Шүдний бүх төрлийн эмчилгээ</h2>
-              <p className="sub">Цайруулалтаас эхлээд ломбо, зай нөхөлт, ёзоор сэргээлт хүртэл нэг дороос.</p>
+              <h2>
+                <Rich text={ct.servicesTitle} city={city} />
+              </h2>
+              <p className="sub">{ct.servicesSub}</p>
             </div>
             <div className="cards">
               {shownServices.length === 0 &&
@@ -212,7 +213,7 @@ export function Site() {
           <div className="wrap why">
             <div className="visual">
               <div className="frame">
-                <img src="/img/cover.jpg" alt="Эмнэлгийн хүлээн авах ширээ болон эмчилгээний өрөө" loading="lazy" width={1121} height={412} />
+                <img src={ct.aboutImage} alt="Эмнэлгийн хүлээн авах ширээ болон эмчилгээний өрөө" loading="lazy" width={1121} height={412} />
               </div>
               <div className="float">
                 <span className="chip">
@@ -227,24 +228,17 @@ export function Site() {
             <div>
               <p className="eyebrow">Бидний тухай</p>
               <h2 style={{ marginTop: 14 }}>
-                {clinic.city}т байрлах <span className="hl">Төгс</span> шүдний эмнэлэг
+                <Rich text={ct.aboutTitle} city={city} />
               </h2>
               <div className="points">
-                {(
-                  [
-                    ['i-shield', 'Стандартын дагуу, чанартай', 'Нүүр ам, шүдний тусламж үйлчилгээг мэргэжлийн стандартын дагуу үзүүлнэ.'],
-                    ['i-bolt', 'Түргэн шуурхай', 'Урьдчилан цаг захиалснаар хүлээлгүй, товлосон цагтаа үзүүлнэ.'],
-                    ['i-chair', 'Цэвэр, тохилог орчин', 'Шинэ тохижуулсан, гэрэлтэй эмчилгээний өрөө, тав тухтай хүлээлгийн хэсэг.'],
-                    ['i-heart', 'Хүн бүрт тохирсон эмчилгээ', 'Үзлэгийн дараа таны шүдний байдалд тохирсон эмчилгээний төлөвлөгөө гаргана.'],
-                  ] as const
-                ).map(([ic, h, p]) => (
-                  <div className="pt" key={h}>
+                {ct.aboutPoints.map((pt, i) => (
+                  <div className="pt" key={i}>
                     <span>
-                      <Icon id={ic} />
+                      <Icon id={POINT_ICONS[i % POINT_ICONS.length]} />
                     </span>
                     <div>
-                      <h3>{h}</h3>
-                      <p>{p}</p>
+                      <h3>{pt.title}</h3>
+                      <p>{pt.text}</p>
                     </div>
                   </div>
                 ))}
@@ -255,10 +249,15 @@ export function Site() {
                   <div className="doclist">
                     {site.doctors.map((d) => (
                       <div className="doc" key={d.id}>
-                        <span className="av">{d.name.replace(/^.*\s/, '').charAt(0)}</span>
+                        {d.photo ? (
+                          <img className="av" src={d.photo} alt="" width={48} height={48} loading="lazy" />
+                        ) : (
+                          <span className="av">{d.name.replace(/^.*\s/, '').charAt(0)}</span>
+                        )}
                         <div>
                           <b>{d.name}</b>
                           {d.specialty && <small>{d.specialty}</small>}
+                          {d.bio && <p className="bio">{d.bio}</p>}
                         </div>
                       </div>
                     ))}
@@ -278,18 +277,19 @@ export function Site() {
           </div>
         </section>
 
+        {ct.showWhitening && (
         <section className="sec" id="whitening">
           <div className="wrap">
             <div className="spot">
               <div>
                 <p className="eyebrow">Онцлох үйлчилгээ</p>
                 <h2>
-                  Япон шүд <span className="hl">цайруулалт</span>
+                  <Rich text={ct.whiteningTitle} city={city} />
                 </h2>
-                <p className="sub">Японд патентлагдсан WHITE ESSENCE цайруулалтаар шүдээ аюулгүй, өвдөлтгүйгээр цайруулаарай.</p>
+                <p className="sub">{ct.whiteningSub}</p>
                 <ul className="checks">
-                  {['Өвдөлтгүй', 'Шүдний пааланг гэмтээхгүй', 'Багадаа 4–6 түвшин цайрна', 'Японд патентлагдсан'].map((t) => (
-                    <li key={t}>
+                  {ct.whiteningChecks.map((t, i) => (
+                    <li key={i}>
                       <Icon id="i-check" />
                       {t}
                     </li>
@@ -318,17 +318,18 @@ export function Site() {
                 <div className="after">
                   <p>Цайруулалтын дараа анхаарах зүйлс</p>
                   <ul>
-                    <li>Өнгөтэй хоол хүнс (кофе, хар цай, улаан дарс, карри гэх мэт) хэрэглэхгүй байх</li>
-                    <li>Тамхи татахгүй байх</li>
-                    <li>Хийжүүлсэн ундаа, хүчиллэг бүтээгдэхүүн хэрэглэхгүй байх</li>
-                    <li>Хэт халуун, хэт хүйтэн хоол хүнсээс зайлсхийх</li>
+                    {ct.whiteningAfter.map((t, i) => (
+                      <li key={i}>{t}</li>
+                    ))}
                   </ul>
                 </div>
               </div>
             </div>
           </div>
         </section>
+        )}
 
+        {ct.showSteps && ct.steps.length > 0 && (
         <section className="sec soft">
           <div className="wrap">
             <div className="head center">
@@ -337,34 +338,29 @@ export function Site() {
               <p className="sub">Эрүүл инээмсэглэлд хүрэх гурван хялбар алхам.</p>
             </div>
             <div className="steps">
-              {(
-                [
-                  ['i-calcheck', 'Захиалах', 'Онлайнаар эсвэл утсаар хоёрхон минутад цагаа захиалаарай.'],
-                  ['i-steth', 'Ирэх', 'Товлосон цагтаа ирж, эмчтэйгээ уулзан үзлэг, эмчилгээ хийлгэнэ.'],
-                  ['i-smile', 'Инээмсэглэх', 'Эрүүл, гэрэлтсэн инээмсэглэлээ итгэлтэйгээр эдлээрэй.'],
-                ] as const
-              ).map(([ic, h, p], i) => (
-                <div className="step" key={h}>
+              {ct.steps.map((st, i) => (
+                <div className="step" key={i}>
                   <div className="box">
-                    <Icon id={ic} />
-                    <span className="n">0{i + 1}</span>
+                    <Icon id={STEP_ICONS[i % STEP_ICONS.length]} />
+                    <span className="n">{String(i + 1).padStart(2, '0')}</span>
                   </div>
-                  <h3>{h}</h3>
-                  <p>{p}</p>
+                  <h3>{st.title}</h3>
+                  <p>{st.text}</p>
                 </div>
               ))}
             </div>
           </div>
         </section>
+        )}
 
         <section className="sec" id="book">
           <div className="wrap">
             <div className="head center">
               <p className="eyebrow">Онлайн цаг захиалга</p>
               <h2>
-                Цагаа <span className="hl">хоёр минутад</span> захиалаарай
+                <Rich text={ct.bookTitle} city={city} />
               </h2>
-              <p className="sub">Сул цагаа сонгоод нэр, утсаа үлдээгээрэй. Эмнэлгээс тань руу залгаж баталгаажуулна.</p>
+              <p className="sub">{ct.bookSub}</p>
             </div>
             <Booking site={site} pick={pick} toast={toast} />
           </div>
@@ -374,18 +370,22 @@ export function Site() {
           <div className="wrap">
             <div className="head center">
               <p className="eyebrow">Эрүүл шүдний зөвлөгөө</p>
-              <h2>Шүдээ хайрла</h2>
-              <p className="sub">Өдөр тутмын жижиг зуршил шүдний эрүүл мэндэд хамгийн их нөлөөлдөг.</p>
+              <h2>
+                <Rich text={ct.tipsTitle} city={city} />
+              </h2>
+              <p className="sub">{ct.tipsSub}</p>
             </div>
-            <div className="tips">
-              {TIPS.map(([n, h, p]) => (
-                <div className="tip" key={n}>
-                  <span className="num">{n}</span>
-                  <h3>{h}</h3>
-                  <p>{p}</p>
-                </div>
-              ))}
-            </div>
+            {ct.showTips && ct.tips.length > 0 && (
+              <div className="tips">
+                {ct.tips.map((t, i) => (
+                  <div className="tip" key={i}>
+                    <span className="num">{ROMAN[i] ?? i + 1}</span>
+                    <h3>{t.title}</h3>
+                    <p>{t.text}</p>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="fbband">
               <p>
                 Илүү олон зөвлөгөө, урамшууллын мэдээг Facebook хуудаснаас
@@ -399,6 +399,7 @@ export function Site() {
           </div>
         </section>
 
+        {ct.showFaq && ct.faq.length > 0 && (
         <section className="sec" id="faq">
           <div className="wrap">
             <div className="head center">
@@ -406,25 +407,26 @@ export function Site() {
               <h2>Түгээмэл асуултууд</h2>
             </div>
             <div className="faq">
-              {FAQ.map(([q, a], i) => (
-                <details key={q} open={i === 0}>
+              {ct.faq.map((f, i) => (
+                <details key={i} open={i === 0}>
                   <summary>
-                    {q}
+                    {f.title}
                     <Icon id="i-down" />
                   </summary>
-                  <p>{a}</p>
+                  <p>{f.text}</p>
                 </details>
               ))}
             </div>
           </div>
         </section>
+        )}
 
         <section className="sec soft" id="contact">
           <div className="wrap">
             <div className="head center">
               <p className="eyebrow">Холбоо барих</p>
               <h2>Биднийг хаанаас олох вэ</h2>
-              <p className="sub">Асуух зүйл байвал залгаарай, эсвэл Facebook Messenger-ээр зурвас үлдээгээрэй.</p>
+              <p className="sub">{ct.contactSub}</p>
             </div>
             <div className="contact">
               <div className="cinfo">
@@ -516,15 +518,19 @@ export function Site() {
                 <li>
                   <a href="#about">Бидний тухай</a>
                 </li>
-                <li>
-                  <a href="#whitening">Япон цайруулалт</a>
-                </li>
+                {ct.showWhitening && (
+                  <li>
+                    <a href="#whitening">Япон цайруулалт</a>
+                  </li>
+                )}
                 <li>
                   <a href="#book">Цаг захиалах</a>
                 </li>
-                <li>
-                  <a href="#faq">Асуулт хариулт</a>
-                </li>
+                {ct.showFaq && (
+                  <li>
+                    <a href="#faq">Асуулт хариулт</a>
+                  </li>
+                )}
               </ul>
             </div>
             <div>

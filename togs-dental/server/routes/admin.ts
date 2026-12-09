@@ -6,7 +6,7 @@ import { rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { aiConfigured, env } from '../lib/env.ts'
 import { APPT_SELECT } from '../lib/queries.ts'
-import { clinicSchema, getSettings, saveSettings, smsSchema } from '../lib/settings.ts'
+import { clinicSchema, getSettings, saveSettings, siteSchema, smsSchema } from '../lib/settings.ts'
 import { addDays, isYmd, nowMinute, today } from '../lib/time.ts'
 import { me, requireAuth } from '../auth.ts'
 import { bad, body, intParam, notFound, phoneSchema, type AppEnv } from '../http.ts'
@@ -259,7 +259,24 @@ adminRoutes.patch('/services/:id', requireAuth('admin'), async (c) => {
   return c.json({ ok: true })
 })
 
+/** Үйлчилгээ устгах. Өмнөх цаг, эмчилгээнд нэр нь хадгалагдсан тул түүх алдагдахгүй. */
+adminRoutes.delete('/services/:id', requireAuth('admin'), (c) => {
+  const id = intParam(c.req.param('id'))
+  const s = one<{ name: string }>('SELECT name FROM services WHERE id = ?', id)
+  if (!s) throw notFound()
+  run('DELETE FROM services WHERE id = ?', id)
+  audit(me(c).id, 'delete', 'service', id, s.name)
+  return c.json({ ok: true })
+})
+
 /* ---------------- Тохиргоо ---------------- */
+adminRoutes.get('/settings/site', requireAuth('admin'), (c) => c.json(getSettings('site')))
+adminRoutes.put('/settings/site', requireAuth('admin'), async (c) => {
+  const v = saveSettings('site', await body(c, siteSchema))
+  audit(me(c).id, 'update', 'settings', null, 'site')
+  return c.json(v)
+})
+
 adminRoutes.get('/settings/clinic', (c) => c.json(getSettings('clinic')))
 adminRoutes.put('/settings/clinic', requireAuth('admin'), async (c) => {
   const v = saveSettings('clinic', await body(c, clinicSchema))

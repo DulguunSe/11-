@@ -418,3 +418,58 @@ test('autopilot хуваарь: 2 хоног тутам', async () => {
   assert.equal(gap, 2)
   assert.ok(a.endsWith('19:00'))
 })
+
+test('вэбсайт засах: текст, жагсаалт, зураг, эмчийн зураг, устгах', async () => {
+  const sharp = (await import('sharp')).default
+  // Агуулга: зөвхөн админ
+  const cur = await call('GET', '/api/settings/site', { cookie: admin })
+  assert.equal(cur.status, 200)
+  assert.ok(cur.data.faq.length > 0)
+  assert.equal((await call('GET', '/api/settings/site', { cookie: reception })).status, 403)
+  const next = { ...cur.data, heroTitle: 'Шинэ [[гарчиг]]', faq: [{ title: 'Асуулт?', text: 'Хариулт.' }], showTips: false }
+  const saved = await call('PUT', '/api/settings/site', { cookie: admin, body: next })
+  assert.equal(saved.status, 200, JSON.stringify(saved.data))
+  // Гадны зураг холбоос хориотой
+  assert.equal((await call('PUT', '/api/settings/site', { cookie: admin, body: { ...next, heroImage: 'https://evil.example/x.jpg' } })).status, 400)
+  const pub = await call('GET', '/api/public/site')
+  assert.equal(pub.data.content.heroTitle, 'Шинэ [[гарчиг]]')
+  assert.equal(pub.data.content.faq.length, 1)
+  assert.equal(pub.data.content.showTips, false)
+
+  // Эмчийн зураг
+  const png = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#1466d6' } }).png().toBuffer()
+  const form = new FormData()
+  form.set('file', new Blob([png], { type: 'image/png' }), 'doc.png')
+  assert.equal((await call('POST', `/api/staff/${doctorAId}/photo`, { cookie: reception, form })).status, 403)
+  const up = await call('POST', `/api/staff/${doctorAId}/photo`, { cookie: admin, form })
+  assert.equal(up.status, 201, JSON.stringify(up.data))
+  assert.match(up.data.photo, /^\/media\/staff\/.+\.jpg$/)
+  const img = await app.request(up.data.photo)
+  assert.equal(img.status, 200)
+  const meta = await sharp(Buffer.from(await img.arrayBuffer())).metadata()
+  assert.equal(meta.width, 480)
+  const withPhoto = await call('GET', '/api/public/site')
+  assert.equal(withPhoto.data.doctors.find((d: any) => d.id === doctorAId)?.photo, up.data.photo)
+
+  // Түүхтэй эмчийг устгавал идэвхгүй болно, шинэ ажилтныг бүрмөсөн устгана
+  const archived = await call('DELETE', `/api/staff/${doctorAId}`, { cookie: admin })
+  assert.equal(archived.data.archived, true)
+  assert.ok(!(await call('GET', '/api/public/site')).data.doctors.some((d: any) => d.id === doctorAId))
+  const temp = await call('POST', '/api/staff', {
+    cookie: admin,
+    body: { username: 'tempuser', password: 'temp-pass-123', name: 'Түр ажилтан', role: 'reception', is_doctor: false, phone: '', specialty: '', bio: '', color: '#1466d6', online_booking: false, show_on_site: false },
+  })
+  const gone = await call('DELETE', `/api/staff/${temp.data.id}`, { cookie: admin })
+  assert.equal(gone.data.archived, false)
+  assert.equal(one('SELECT 1 FROM users WHERE id = ?', temp.data.id), undefined)
+  const meId = (await call('GET', '/api/auth/me', { cookie: admin })).data.user.id
+  assert.equal((await call('DELETE', `/api/staff/${meId}`, { cookie: admin })).status, 400)
+
+  // Үйлчилгээ устгах
+  const svc = await call('POST', '/api/services', {
+    cookie: admin,
+    body: { name: 'Түр үйлчилгээ', description: '', icon: 'tooth', price: 0, price_note: '', duration: 30, tag: '', show_on_site: true, online_booking: true, sort: 0, active: true },
+  })
+  assert.equal((await call('DELETE', `/api/services/${svc.data.id}`, { cookie: admin })).status, 200)
+  assert.ok(!(await call('GET', '/api/services', { cookie: admin })).data.items.some((s: any) => s.id === svc.data.id))
+})

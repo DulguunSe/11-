@@ -284,6 +284,8 @@ const migrations: string[] = [
 
   CREATE TABLE jobs (name TEXT PRIMARY KEY, last_run TEXT NOT NULL);
   `,
+  // 2: эмчийн зураг (вэбсайтад)
+  `ALTER TABLE users ADD COLUMN photo TEXT NOT NULL DEFAULT '';`,
 ]
 
 export function migrate() {

@@ -1,3 +1,4 @@
+import type { SiteContent } from './siteContent.ts'
 export type Hours = Record<'0' | '1' | '2' | '3' | '4' | '5' | '6', [string, string] | null>
 
 export type Clinic = {
@@ -39,8 +40,8 @@ export type Service = {
   active?: number
 }
 
-export type PublicDoctor = { id: number; name: string; specialty: string; bio: string; online_booking: number }
-export type SiteData = { clinic: Clinic; services: Service[]; doctors: PublicDoctor[]; today: string }
+export type PublicDoctor = { id: number; name: string; specialty: string; bio: string; photo: string; online_booking: number }
+export type SiteData = { clinic: Clinic; services: Service[]; doctors: PublicDoctor[]; content: SiteContent; today: string }
 
 export type AppointmentStatus = 'pending' | 'confirmed' | 'arrived' | 'completed' | 'cancelled' | 'no_show'
 export type Appointment = {

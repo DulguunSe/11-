@@ -2,6 +2,7 @@
  * ТАНИЛЦУУЛГЫН ХУВИЛБАР: серверийг хөтөч дотор дууриана (жишээ өгөгдөл, санах ойд).
  * Бодит систем server/ хавтсанд. Энд AI, SMS, Facebook холболт ажиллахгүй.
  */
+import { siteContentDefaults } from '../shared/siteContent.ts'
 import { addDays, fromMin, parseYmd, toMin, todayYmd } from '../shared/format.ts'
 import imgPhoto from './img/post-photo.jpg?inline'
 import imgTip from './img/post-tip.jpg?inline'
@@ -74,12 +75,14 @@ const services: Any[] = [
 ]
 
 const users: Any[] = [
-  { id: 1, username: 'admin', name: 'Админ', role: 'admin', is_doctor: 0, phone: '', specialty: '', bio: '', color: '#0c1a2c', online_booking: 0, show_on_site: 0, active: 1, must_change_password: 0 },
-  { id: 2, username: 'emch1', name: 'Жишээ эмч Б. Болор', role: 'doctor', is_doctor: 1, phone: '', specialty: 'Ерөнхий шүдний эмч', bio: '', color: '#1466d6', online_booking: 1, show_on_site: 1, active: 1, must_change_password: 0 },
-  { id: 3, username: 'emch2', name: 'Жишээ эмч Д. Тэмүүлэн', role: 'doctor', is_doctor: 1, phone: '', specialty: 'Хүүхдийн шүдний эмч', bio: '', color: '#3fae12', online_booking: 1, show_on_site: 1, active: 1, must_change_password: 0 },
-  { id: 4, username: 'reception', name: 'Жишээ ресепшн', role: 'reception', is_doctor: 0, phone: '', specialty: '', bio: '', color: '#a8833a', online_booking: 0, show_on_site: 0, active: 1, must_change_password: 0 },
+  { id: 1, username: 'admin', name: 'Админ', role: 'admin', is_doctor: 0, phone: '', specialty: '', bio: '', photo: '', color: '#0c1a2c', online_booking: 0, show_on_site: 0, active: 1, must_change_password: 0 },
+  { id: 2, username: 'emch1', name: 'Жишээ эмч Б. Болор', role: 'doctor', is_doctor: 1, phone: '', specialty: 'Ерөнхий шүдний эмч', bio: '', photo: '', color: '#1466d6', online_booking: 1, show_on_site: 1, active: 1, must_change_password: 0 },
+  { id: 3, username: 'emch2', name: 'Жишээ эмч Д. Тэмүүлэн', role: 'doctor', is_doctor: 1, phone: '', specialty: 'Хүүхдийн шүдний эмч', bio: '', photo: '', color: '#3fae12', online_booking: 1, show_on_site: 1, active: 1, must_change_password: 0 },
+  { id: 4, username: 'reception', name: 'Жишээ ресепшн', role: 'reception', is_doctor: 0, phone: '', specialty: '', bio: '', photo: '', color: '#a8833a', online_booking: 0, show_on_site: 0, active: 1, must_change_password: 0 },
 ]
 const doctors = () => users.filter((u) => u.active && u.is_doctor)
+let siteContent: Any = structuredClone(siteContentDefaults)
+const fileUrl = (b: Any) => (b instanceof FormData && b.get('file') instanceof File ? URL.createObjectURL(b.get('file') as File) : null)
 
 const patients: Any[] = [
   ['Бат', 'Жишээ-Оюун', '99110001', '1990-04-12', ''],
@@ -288,7 +291,7 @@ type H = (m: RegExpMatchArray, q: URLSearchParams, b: Any) => Any
 const routes: [string, RegExp, H][] = []
 const on = (method: string, path: string, h: H) => routes.push([method, new RegExp(`^${path.replace(/:\w+/g, '([^/]+)')}$`), h])
 
-on('GET', '/api/public/site', () => ({ clinic, services: services.filter((s) => s.active), doctors: doctors().filter((d) => d.show_on_site), today: todayYmd() }))
+on('GET', '/api/public/site', () => ({ clinic, services: services.filter((s) => s.active), doctors: doctors().filter((d) => d.show_on_site), content: siteContent, today: todayYmd() }))
 on('GET', '/api/public/slots', (_m, q) => {
   const s = services.find((x) => x.id === Number(q.get('service')))
   return { date: q.get('date'), slots: slots(q.get('date')!, Number(q.get('doctor')) || null, s?.duration ?? 30) }
@@ -555,6 +558,13 @@ on('GET', '/api/reports/export', () => {
 
 on('GET', '/api/settings/clinic', () => (need(), clinic))
 on('PUT', '/api/settings/clinic', (_m, _q, b) => (need('admin'), Object.assign(clinic, b), clinic))
+on('GET', '/api/settings/site', () => (need('admin'), siteContent))
+on('PUT', '/api/settings/site', (_m, _q, b) => (need('admin'), (siteContent = { ...siteContent, ...b }), siteContent))
+on('DELETE', '/api/services/(\\d+)', (m) => {
+  need('admin')
+  services.splice(services.findIndex((s) => s.id === Number(m[1])), 1)
+  return { ok: true }
+})
 on('GET', '/api/settings/sms', () => (need('admin'), smsCfg))
 on('PUT', '/api/settings/sms', (_m, _q, b) => (need('admin'), (smsCfg = { ...smsCfg, ...b }), smsCfg))
 on('POST', '/api/settings/sms/test', () => ({ ok: false, error: DEMO }))
@@ -566,6 +576,26 @@ on('GET', '/api/staff', () => (need('admin'), { items: users }))
 on('POST', '/api/staff', (_m, _q, b) => (need('admin'), users.push({ ...b, id: ++seq, is_doctor: b.role === 'doctor' || b.is_doctor ? 1 : 0, active: 1, must_change_password: 1 }), { id: seq }))
 on('PATCH', '/api/staff/(\\d+)', (m, _q, b) => (need('admin'), Object.assign(users.find((u) => u.id === Number(m[1])), b), { ok: true }))
 on('POST', '/api/staff/(\\d+)/password', () => (need('admin'), { ok: true }))
+on('POST', '/api/staff/(\\d+)/photo', (m, _q, b) => {
+  need('admin')
+  const url = fileUrl(b)
+  if (!url) throw new E(400, 'Зураг сонгоно уу')
+  users.find((u) => u.id === Number(m[1]))!.photo = url
+  return { photo: url }
+})
+on('DELETE', '/api/staff/(\\d+)/photo', (m) => (need('admin'), (users.find((u) => u.id === Number(m[1]))!.photo = ''), { ok: true }))
+on('DELETE', '/api/staff/(\\d+)', (m) => {
+  const u = need('admin')
+  const id = Number(m[1])
+  if (id === u.id) throw new E(400, 'Өөрийгөө устгах боломжгүй')
+  const used = appts.some((a) => a.doctor_id === id) || visits.some((v) => v.doctor_id === id) || payments.some((p) => p.received_by === id)
+  if (used) {
+    Object.assign(users.find((x) => x.id === id)!, { active: 0, show_on_site: 0, online_booking: 0 })
+    return { archived: true }
+  }
+  users.splice(users.findIndex((x) => x.id === id), 1)
+  return { archived: false }
+})
 
 const postView = (p: Any) => ({ ...p, preview_caption: p.caption, overdue: false })
 on('GET', '/api/marketing/overview', () => {
@@ -627,8 +657,12 @@ on('POST', '/api/marketing/brand/learn', () => {
   throw new E(503, DEMO)
 })
 on('GET', '/api/marketing/media', () => ({ items: media }))
-on('POST', '/api/marketing/media', () => {
-  throw new E(400, DEMO)
+on('POST', '/api/marketing/media', (_m, _q, b) => {
+  const url = fileUrl(b)
+  if (!url) throw new E(400, 'Зураг сонгоно уу')
+  const id = ++seq
+  media.push({ id, url, kind: b.get('kind') === 'logo' ? 'logo' : 'photo', description: '', width: 0, height: 0 })
+  return { id, url, description: '' }
 })
 on('PATCH', '/api/marketing/media/(\\d+)', (m, _q, b) => (Object.assign(media.find((x) => x.id === Number(m[1])), b), { ok: true }))
 on('DELETE', '/api/marketing/media/(\\d+)', () => {
@@ -649,7 +683,8 @@ export function installMockApi() {
     if (!url.pathname.startsWith('/api/')) return real(input, init)
     const method = (init?.method ?? 'GET').toUpperCase()
     let body: Any = {}
-    if (typeof init?.body === 'string') {
+    if (init?.body instanceof FormData) body = init.body
+    else if (typeof init?.body === 'string') {
       try {
         body = JSON.parse(init.body)
       } catch {

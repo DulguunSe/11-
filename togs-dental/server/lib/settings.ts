@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { one, run } from '../db.ts'
 import { decrypt, encrypt } from './crypto.ts'
+import { siteContentDefaults } from '../../src/shared/siteContent.ts'
 
 const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const dayHours = z.tuple([hm, hm]).nullable()
@@ -172,6 +173,39 @@ export const autopilotDefaults: AutopilotSettings = {
   keepAhead: 4,
 }
 
+/* ---------------- Вэбсайтын агуулга ---------------- */
+const line = (max = 160) => z.string().trim().max(max)
+const imageUrl = z.string().trim().max(300).regex(/^\/(img|media)\/[\w./-]+$/, 'Зургийг сангаас сонгоно уу')
+const item = (t = 120, x = 600) => z.object({ title: line(t), text: line(x) })
+export const siteSchema = z.object({
+  heroTitle: line(),
+  heroLead: line(400),
+  heroImage: imageUrl,
+  heroFloats: z.array(item(40, 60)).max(2),
+  highlights: z.array(line(60)).max(6),
+  servicesTitle: line(),
+  servicesSub: line(300),
+  aboutTitle: line(),
+  aboutImage: imageUrl,
+  aboutPoints: z.array(item()).max(8),
+  showWhitening: z.boolean(),
+  whiteningTitle: line(),
+  whiteningSub: line(400),
+  whiteningChecks: z.array(line(80)).max(8),
+  whiteningAfter: z.array(line(200)).max(10),
+  showSteps: z.boolean(),
+  steps: z.array(item(60, 300)).max(6),
+  bookTitle: line(),
+  bookSub: line(300),
+  showTips: z.boolean(),
+  tipsTitle: line(),
+  tipsSub: line(300),
+  tips: z.array(item()).max(12),
+  showFaq: z.boolean(),
+  faq: z.array(item(200, 1500)).max(40),
+  contactSub: line(300),
+})
+
 /* ---------------- Хадгалах / унших ---------------- */
 const registry = {
   clinic: { schema: clinicSchema, defaults: clinicDefaults, secret: [] as string[] },
@@ -179,6 +213,7 @@ const registry = {
   social: { schema: socialSchema, defaults: socialDefaults, secret: ['pageToken'] },
   brand: { schema: brandSchema, defaults: brandDefaults, secret: [] as string[] },
   autopilot: { schema: autopilotSchema, defaults: autopilotDefaults, secret: [] as string[] },
+  site: { schema: siteSchema, defaults: siteContentDefaults, secret: [] as string[] },
 }
 type Registry = typeof registry
 export type SettingsKey = keyof Registry

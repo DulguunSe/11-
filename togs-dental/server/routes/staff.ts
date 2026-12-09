@@ -1,7 +1,11 @@
 import { Hono } from 'hono'
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import sharp from 'sharp'
+import { env } from '../lib/env.ts'
 import { z } from 'zod'
 import { all, one, run } from '../db.ts'
-import { hashPassword } from '../lib/crypto.ts'
+import { hashPassword, randomToken } from '../lib/crypto.ts'
 import { audit } from '../lib/audit.ts'
 import { nowStamp } from '../lib/time.ts'
 import { destroyUserSessions, listDoctors, me, requireAuth } from '../auth.ts'
@@ -29,7 +33,7 @@ const fields = {
 staffRoutes.get('/staff', requireAuth('admin'), (c) =>
   c.json({
     items: all(
-      `SELECT id, username, name, role, is_doctor, phone, specialty, bio, color, online_booking, show_on_site, active, must_change_password, created_at
+      `SELECT id, username, name, role, is_doctor, phone, specialty, bio, photo, color, online_booking, show_on_site, active, must_change_password, created_at
          FROM users ORDER BY active DESC, role, name`,
     ),
   }),
@@ -99,4 +103,73 @@ staffRoutes.post('/staff/:id/password', requireAuth('admin'), async (c) => {
   destroyUserSessions(id)
   audit(me(c).id, 'password_reset', 'user', id)
   return c.json({ ok: true })
+})
+
+/* ---------------- Эмчийн зураг ---------------- */
+const removePhotoFile = (photo: string) => {
+  if (!photo.startsWith('/media/staff/')) return
+  const f = resolve(env.uploadsDir, photo.slice(1))
+  if (existsSync(f)) unlinkSync(f)
+}
+
+staffRoutes.post('/staff/:id/photo', requireAuth('admin'), async (c) => {
+  const id = intParam(c.req.param('id'))
+  const cur = one<{ photo: string }>('SELECT photo FROM users WHERE id = ?', id)
+  if (!cur) throw notFound()
+  const form = await c.req.parseBody()
+  const file = form.file
+  if (!(file instanceof File)) throw bad('Зураг сонгоно уу')
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(file.type)) throw bad('Зөвхөн JPG, PNG, WEBP зураг')
+  if (file.size > 15 * 1024 * 1024) throw bad('Зураг 15MB-аас ихгүй байна')
+  let out: Buffer
+  try {
+    out = await sharp(Buffer.from(await file.arrayBuffer())).rotate().resize(480, 480, { fit: 'cover', position: 'attention' }).jpeg({ quality: 84, mozjpeg: true }).toBuffer()
+  } catch {
+    throw bad('Зургийг уншиж чадсангүй')
+  }
+  const rel = `media/staff/${id}-${randomToken(6)}.jpg`
+  mkdirSync(resolve(env.uploadsDir, 'media/staff'), { recursive: true })
+  writeFileSync(resolve(env.uploadsDir, rel), out)
+  run('UPDATE users SET photo = ? WHERE id = ?', `/${rel}`, id)
+  removePhotoFile(cur.photo)
+  audit(me(c).id, 'upload', 'user_photo', id)
+  return c.json({ photo: `/${rel}` }, 201)
+})
+
+staffRoutes.delete('/staff/:id/photo', requireAuth('admin'), (c) => {
+  const id = intParam(c.req.param('id'))
+  const cur = one<{ photo: string }>('SELECT photo FROM users WHERE id = ?', id)
+  if (!cur) throw notFound()
+  run("UPDATE users SET photo = '' WHERE id = ?", id)
+  removePhotoFile(cur.photo)
+  return c.json({ ok: true })
+})
+
+/**
+ * Ажилтан устгах. Цаг, эмчилгээ, төлбөрийн түүхтэй бол түүхийг хадгалахын тулд
+ * бүрмөсөн устгахгүй, идэвхгүй болгож вэбсайтаас нуудаг (archived: true).
+ */
+staffRoutes.delete('/staff/:id', requireAuth('admin'), (c) => {
+  const id = intParam(c.req.param('id'))
+  const u = me(c)
+  if (id === u.id) throw bad('Өөрийгөө устгах боломжгүй')
+  const cur = one<{ name: string; role: string; photo: string }>('SELECT name, role, photo FROM users WHERE id = ?', id)
+  if (!cur) throw notFound()
+  if (cur.role === 'admin' && (one<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND id != ?", id)?.n ?? 0) === 0)
+    throw bad('Сүүлийн админыг устгах боломжгүй')
+  const used = one(
+    `SELECT 1 FROM appointments WHERE doctor_id = ?1 UNION ALL SELECT 1 FROM visits WHERE doctor_id = ?1
+     UNION ALL SELECT 1 FROM payments WHERE doctor_id = ?1 OR received_by = ?1 LIMIT 1`,
+    id,
+  )
+  destroyUserSessions(id)
+  if (used) {
+    run('UPDATE users SET active = 0, show_on_site = 0, online_booking = 0 WHERE id = ?', id)
+    audit(u.id, 'archive', 'user', id, cur.name)
+    return c.json({ archived: true })
+  }
+  run('DELETE FROM users WHERE id = ?', id)
+  removePhotoFile(cur.photo)
+  audit(u.id, 'delete', 'user', id, cur.name)
+  return c.json({ archived: false })
 })
